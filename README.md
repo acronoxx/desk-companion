@@ -41,9 +41,15 @@ desk-companion/
 │   ├── src/
 │   │   └── app/          ← screens (1 file = 1 route, Expo Router)
 │   └── app.json          ← app configuration
-├── database/             ← Supabase schema (schema.sql + schema.md)
-└── docs/                 ← survey report, architecture
+├── database/             ← Supabase schema (schema.sql + schema.md) + migrations/
+├── supabase/functions/   ← Edge Functions called by the ESP32 and the app
+├── firmware/             ← ESP32 code (PlatformIO)
+└── docs/                 ← survey report, architecture, poster
 ```
+
+## Building the firmware
+
+Open the `firmware/` folder itself in VS Code (PlatformIO extension). Copy `firmware/include/secrets.example.h` to `firmware/include/secrets.h` and fill in the Supabase URL and publishable key, then Build / Upload. The Wi-Fi network is chosen on the device's setup portal (`DeskCompanion-XXXX` access point), not in the code.
 
 The app is kept minimal for now. Create the other folders when they are needed:
 

@@ -112,9 +112,11 @@ export const en = {
     allClear: 'All clear.',
     enjoy: 'Enjoy the free time.',
     completeError: 'Could not mark the reminder as done.',
+    uncompleteError: 'Could not mark the reminder as not done.',
     loadError: 'Could not load your reminders.',
     // Row
     markDone: (title: string) => `Mark "${title}" as done`,
+    markNotDone: (title: string) => `Mark "${title}" as not done`,
     opensReminder: 'Opens the reminder',
     // New / edit screens
     createTitle: 'New reminder',
@@ -127,6 +129,7 @@ export const en = {
     linksError: 'Could not load the devices of this reminder.',
     doneNext: 'Done, move to the next one',
     markAsDone: 'Mark as done',
+    markAsNotDone: 'Mark as not done',
     deleteLabel: 'Delete the reminder',
     deleteConfirm: 'Delete this reminder?',
     deleteConfirmText: 'It will also disappear from your devices.',
@@ -178,6 +181,10 @@ export const en = {
     nothingPlanned: 'Nothing planned. The day is yours.',
     previousMonth: 'Previous month',
     nextMonth: 'Next month',
+    previousYear: 'Previous year',
+    nextYear: 'Next year',
+    openPicker: 'Choose a month and a year',
+    closePicker: 'Back to the days',
   },
 
   calendars: {
@@ -209,6 +216,10 @@ export const en = {
     title: 'Settings',
     you: 'You',
     editName: 'Change your name',
+    changePhoto: 'Change your profile photo',
+    removePhoto: 'Remove the photo',
+    removePhotoConfirm: 'Remove your profile photo?',
+    photoError: 'Could not change your photo. Check your connection and try again.',
     displayName: 'Display name',
     nameRequired: 'Your name can’t be empty.',
     nameError: 'Could not save your name. Try again.',

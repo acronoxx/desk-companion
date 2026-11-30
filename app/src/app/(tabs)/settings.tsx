@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import Feather from '@expo/vector-icons/Feather';
 import DeviceRow from '@/components/DeviceRow';
 import Badge from '@/components/ui/Badge';
@@ -11,6 +12,7 @@ import Screen from '@/components/ui/Screen';
 import ScreenHeader from '@/components/ui/ScreenHeader';
 import SegmentedControl from '@/components/ui/SegmentedControl';
 import TextField from '@/components/ui/TextField';
+import TextLink from '@/components/ui/TextLink';
 import { Colors } from '@/constants/Colors';
 import { Fonts } from '@/constants/Fonts';
 import { useActionError } from '@/hooks/useActionError';
@@ -21,7 +23,9 @@ import { LANGUAGES, useLanguage } from '@/hooks/useLanguage';
 import { useProfile } from '@/hooks/useProfile';
 import { signOut } from '@/services/auth';
 import { isDeviceOnline } from '@/services/devices';
+import { getAvatarUrl } from '@/services/profile';
 import type { DeviceSettings } from '@/types/models';
+import { confirmAction } from '@/lib/confirm';
 
 /** "Camille Martin" → "CM", "camille" → "C". */
 function initials(name: string): string {
@@ -39,7 +43,7 @@ const MAX_NAME_LENGTH = 40;
 export default function SettingsScreen() {
   const { t, language, setLanguage } = useLanguage();
   const { user } = useAuth();
-  const { profile, updateDisplayName } = useProfile();
+  const { profile, updateDisplayName, updateAvatar, removeAvatar } = useProfile();
   const { devices, error: devicesError, update } = useDevices();
   const { actionError, run } = useActionError();
   const { settings: calendarSettings } = useCalendarEvents();
@@ -49,6 +53,8 @@ export default function SettingsScreen() {
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [isSavingName, setIsSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  const [isSavingAvatar, setIsSavingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const name = profile?.display_name ?? t.settings.you;
   const onlineCount = devices.filter(isDeviceOnline).length;
@@ -82,6 +88,40 @@ export default function SettingsScreen() {
     }
   };
 
+  /** Runs an avatar change, with the spinner and the error message. */
+  const saveAvatar = async (action: () => Promise<void>) => {
+    setAvatarError(null);
+    setIsSavingAvatar(true);
+    try {
+      await action();
+    } catch {
+      setAvatarError(t.settings.photoError);
+    } finally {
+      setIsSavingAvatar(false);
+    }
+  };
+
+  const pickAvatar = async () => {
+    // The system photo picker: no permission to ask on recent iOS and Android.
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true, // lets the user crop a square
+      aspect: [1, 1],
+      quality: 0.6, // keeps the file small (the bucket allows 5 MB)
+    });
+    if (result.canceled) return;
+    await saveAvatar(() => updateAvatar(result.assets[0]));
+  };
+
+  const confirmRemoveAvatar = async () => {
+    const isConfirmed = await confirmAction({
+      title: t.settings.removePhotoConfirm,
+      confirmLabel: t.settings.removePhoto,
+      cancelLabel: t.common.cancel,
+    });
+    if (isConfirmed) await saveAvatar(removeAvatar);
+  };
+
   const handleSignOut = async () => {
     setSignOutError(null);
     setIsSigningOut(true);
@@ -101,12 +141,40 @@ export default function SettingsScreen() {
       {/* ----- Profile ----- */}
       {nameDraft === null ? (
         <Card style={styles.profile}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{initials(name) || '?'}</Text>
-          </View>
+          <Pressable
+            onPress={pickAvatar}
+            disabled={isSavingAvatar}
+            accessibilityRole="button"
+            accessibilityLabel={t.settings.changePhoto}
+            style={({ pressed }) => pressed && styles.avatarPressed}>
+            <View style={styles.avatar}>
+              {profile?.avatar_path ? (
+                <Image
+                  source={{ uri: getAvatarUrl(profile.avatar_path) }}
+                  style={styles.avatarImage}
+                  accessibilityIgnoresInvertColors
+                />
+              ) : (
+                <Text style={styles.avatarText}>{initials(name) || '?'}</Text>
+              )}
+              {isSavingAvatar && (
+                <View style={styles.avatarLoading}>
+                  <ActivityIndicator color={Colors.white} />
+                </View>
+              )}
+            </View>
+            <View style={styles.avatarBadge}>
+              <Feather name="camera" size={11} color={Colors.ink} />
+            </View>
+          </Pressable>
           <View style={styles.profileTexts}>
             <Text style={styles.profileName}>{name}</Text>
             {user?.email && <Text style={styles.profileEmail}>{user.email}</Text>}
+            {profile?.avatar_path && !isSavingAvatar && (
+              <View style={styles.removePhoto}>
+                <TextLink label={t.settings.removePhoto} onPress={confirmRemoveAvatar} />
+              </View>
+            )}
           </View>
           <Pressable
             onPress={startEditingName}
@@ -147,6 +215,7 @@ export default function SettingsScreen() {
           </View>
         </Card>
       )}
+      {avatarError && <Notice tone="error" message={avatarError} />}
 
       {/* ----- Language ----- */}
       <Card style={styles.language}>
@@ -239,6 +308,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     boxShadow: `3px 3px 0 ${Colors.green}`,
+    overflow: 'hidden', // the photo follows the circle
+  },
+  avatarPressed: {
+    opacity: 0.7,
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarLoading: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: Colors.overlay,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  /** Small camera on the corner: tells the photo can be changed. */
+  avatarBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: Colors.ink,
+    backgroundColor: Colors.yellow,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatarText: {
     fontFamily: Fonts.title,
@@ -253,6 +350,10 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.title,
     fontSize: 22,
     color: Colors.ink,
+  },
+  removePhoto: {
+    marginTop: 4,
+    alignSelf: 'flex-start',
   },
   profileEmail: {
     fontFamily: Fonts.body,

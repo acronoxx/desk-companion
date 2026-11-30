@@ -11,6 +11,7 @@ create table public.profiles (
   id           uuid primary key references auth.users (id) on delete cascade,
   display_name text not null
                check (char_length(btrim(display_name)) > 0),
+  avatar_path  text,                    -- photo in Storage (bucket "avatars"), null = initials
   created_at   timestamptz not null default now()
 );
 
@@ -251,3 +252,27 @@ begin
   return reminder;
 end;
 $$;
+
+-- ---------------------------------------------------------------------------
+-- Live updates (Supabase Realtime): the app receives the changes of its reminders
+-- (RLS applies). Not devices: last_seen_at changes every 30 s per device.
+-- ---------------------------------------------------------------------------
+alter publication supabase_realtime add table public.reminders;
+
+-- ---------------------------------------------------------------------------
+-- Profile photos (Supabase Storage)
+-- Bucket "avatars", one file per upload at "<user id>/<timestamp>.<ext>",
+-- profiles.avatar_path keeps the current one. Public bucket: the app shows the photo
+-- with a plain URL; anyone with the exact URL can see it, nobody can list the bucket.
+-- Each user only writes in their own folder.
+-- ---------------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 5242880, array['image/jpeg', 'image/png', 'image/webp', 'image/heic'])
+on conflict (id) do nothing;
+
+create policy "Read own avatars" on storage.objects
+  for select using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "Upload own avatars" on storage.objects
+  for insert with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);
+create policy "Delete own avatars" on storage.objects
+  for delete using (bucket_id = 'avatars' and (storage.foldername(name))[1] = (select auth.uid())::text);

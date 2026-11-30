@@ -86,7 +86,7 @@ function groupByDay(reminders: Reminder[], t: Strings, locale: string): DayGroup
 
 export default function RemindersScreen() {
   const { t, locale } = useLanguage();
-  const { reminders, error, complete } = useReminders();
+  const { reminders, error, complete, uncomplete } = useReminders();
   const { actionError, run } = useActionError();
   const [status, setStatus] = useState<Status>('todo');
   const [search, setSearch] = useState('');
@@ -124,6 +124,9 @@ export default function RemindersScreen() {
 
   const handleComplete = (reminderId: string) =>
     run(() => complete(reminderId), t.reminders.completeError);
+
+  const handleUncomplete = (reminderId: string) =>
+    run(() => uncomplete(reminderId), t.reminders.uncompleteError);
 
   const openReminder = (reminderId: string) =>
     router.push({ pathname: '/reminders/[id]', params: { id: reminderId } });
@@ -270,6 +273,7 @@ export default function RemindersScreen() {
                 key={reminder.id}
                 reminder={reminder}
                 onComplete={handleComplete}
+                onUncomplete={handleUncomplete}
                 onPress={openReminder}
                 showDate
                 isLast={index === shown.length - 1}
@@ -294,6 +298,7 @@ export default function RemindersScreen() {
                   key={reminder.id}
                   reminder={reminder}
                   onComplete={handleComplete}
+                  onUncomplete={handleUncomplete}
                   onPress={openReminder}
                   showDate={group.key === 'overdue'}
                   isLast={index === group.reminders.length - 1}

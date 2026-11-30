@@ -6,6 +6,7 @@
 #include <Preferences.h>
 #include <ArduinoJson.h>
 #include "config.h"
+#include "root_ca.h"
 #include "secrets.h"
 
 // Where the secret and the pairing code are kept in flash (NVS). They survive reboots
@@ -68,7 +69,7 @@ static int deviceRequest(const char *path, bool post, String *body) {
 
     // Declared before http: it must live as long as http uses it.
     WiFiClientSecure client;
-    client.setInsecure(); // TODO: replace with setCACert before release
+    client.setCACert(ROOT_CA); // checks the server's certificate (see root_ca.h)
 
     HTTPClient http;
     http.setTimeout(HTTP_TIMEOUT_MS);
@@ -116,8 +117,44 @@ bool registerDevice(bool &paired) {
     return true;
 }
 
-bool fetchSyncJson(String &body) {
-    return deviceRequest(SYNC_PATH, false, &body) == HTTP_CODE_OK;
+int fetchSyncJson(String &body) {
+    return deviceRequest(SYNC_PATH, false, &body);
+}
+
+// Clamps a JSON number to 0..max, keeps `current` if the key is missing or not a number.
+static uint8_t readClamped(JsonVariantConst value, uint8_t current, uint8_t max) {
+    if (!value.is<int>()) {
+        return current;
+    }
+    return (uint8_t)constrain(value.as<int>(), 0, (int)max);
+}
+
+bool parseSettings(const String &json, DeviceSettings &settings) {
+    JsonDocument filter;
+    filter["settings"] = true;
+
+    JsonDocument doc;
+    DeserializationError err =
+        deserializeJson(doc, json, DeserializationOption::Filter(filter));
+    if (err) {
+        Serial.printf("device-sync: invalid JSON (%s)\n", err.c_str());
+        return false;
+    }
+
+    JsonObjectConst s = doc["settings"];
+    if (s.isNull()) {
+        Serial.println("device-sync: no \"settings\" field");
+        return false;
+    }
+
+    settings.vibrationEnabled   = s["vibration_enabled"] | settings.vibrationEnabled;
+    settings.vibrationIntensity = readClamped(s["vibration_intensity"], settings.vibrationIntensity, 100);
+    // Can't vibrate longer than the blinking phase it belongs to.
+    settings.vibrationDuration  = readClamped(s["vibration_duration"], settings.vibrationDuration,
+                                              ALERT_DURATION_MS / 1000);
+    settings.ledEnabled         = s["led_enabled"] | settings.ledEnabled;
+    settings.ledBrightness      = readClamped(s["led_brightness"], settings.ledBrightness, 100);
+    return true;
 }
 
 Reminder *parseReminders(const String &json) {

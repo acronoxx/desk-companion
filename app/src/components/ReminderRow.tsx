@@ -8,8 +8,10 @@ import type { Reminder } from '@/types/models';
 
 type ReminderRowProps = {
   reminder: Reminder;
-  /** Called when the circle is pressed. Not called for a reminder already done. */
+  /** Called when the empty circle is pressed (reminder not done yet). */
   onComplete: (reminderId: string) => void;
+  /** Called when the checked circle of a done reminder is pressed. Left out: it can't be unchecked. */
+  onUncomplete?: (reminderId: string) => void;
   /** Called when the rest of the row is pressed (e.g. to open the edit screen). */
   onPress?: (reminderId: string) => void;
   /** Shows the day next to the time (for lists that mix several days). */
@@ -30,6 +32,7 @@ function formatDay(iso: string, locale: string): string {
 export default function ReminderRow({
   reminder,
   onComplete,
+  onUncomplete,
   onPress,
   showDate = false,
   isLast = false,
@@ -38,21 +41,26 @@ export default function ReminderRow({
   const isDone = reminder.completed_at !== null;
   const isOverdue = !isDone && new Date(reminder.due_at) < new Date();
   const repeat = recurrenceLabel(t.recurrence, reminder.recurrence, reminder.recurrence_days);
+  const isLocked = isDone && !onUncomplete;
 
   return (
-    <View style={[styles.row, !isLast && styles.separator, isDone && styles.rowDone]}>
+    <View style={[styles.row, !isLast && styles.separator]}>
       <Pressable
-        onPress={() => onComplete(reminder.id)}
-        disabled={isDone}
+        onPress={() => (isDone ? onUncomplete?.(reminder.id) : onComplete(reminder.id))}
+        disabled={isLocked}
         hitSlop={10}
         accessibilityRole="checkbox"
-        accessibilityLabel={t.reminders.markDone(reminder.title)}
-        accessibilityState={{ checked: isDone, disabled: isDone }}>
+        accessibilityLabel={
+          isDone ? t.reminders.markNotDone(reminder.title) : t.reminders.markDone(reminder.title)
+        }
+        accessibilityState={{ checked: isDone, disabled: isLocked }}>
         {({ pressed }) => (
+          // Pressing shows the state it will switch to.
           <Feather
-            name={isDone || pressed ? 'check-circle' : 'circle'}
+            name={isDone !== pressed ? 'check-circle' : 'circle'}
             size={24}
             color={Colors.teal}
+            style={isDone ? styles.done : undefined}
           />
         )}
       </Pressable>
@@ -62,7 +70,11 @@ export default function ReminderRow({
         disabled={!onPress}
         accessibilityRole={onPress ? 'button' : undefined}
         accessibilityHint={onPress ? t.reminders.opensReminder : undefined}
-        style={({ pressed }) => [styles.body, pressed && styles.bodyPressed]}>
+        style={({ pressed }) => [
+          styles.body,
+          isDone && styles.done,
+          pressed && styles.bodyPressed,
+        ]}>
         <View style={styles.texts}>
           <Text style={[styles.title, isDone && styles.titleDone]} numberOfLines={2}>
             {reminder.title}
@@ -112,7 +124,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.line,
   },
-  rowDone: {
+  // Not on the whole row: a dimmed checkbox would look disabled.
+  done: {
     opacity: 0.55,
   },
 

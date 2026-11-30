@@ -22,7 +22,7 @@ flowchart LR
     end
 
     subgraph Device["Desk companion"]
-        ESP["ESP32 on battery<br/>LEDs · vibration motor (optional)"]
+        ESP["ESP32 on battery<br/>2 LEDs · passive buzzer"]
     end
 
     App -- "supabase-js (user JWT, RLS)" --> DB
@@ -30,7 +30,7 @@ flowchart LR
     App -- "pairing (code)" --> Fn
     ESP -- "HTTPS + device secret key" --> Fn
     Fn -- "service role" --> DB
-    ESP -- "NTP" --> NTP["pool.ntp.org"]
+    ESP -- "NTP" --> NTP["NTP servers<br/>(config.h)"]
 ```
 
 Three blocks, three ways to access the data:
@@ -76,6 +76,8 @@ sequenceDiagram
 
 Simple polling: every 30 s, the ESP32 asks for its upcoming reminders. It keeps the list in memory, so it still alerts if the Wi-Fi drops between two calls.
 
+While an alert runs, it polls every 5 s instead (`ALERT_SYNC_INTERVAL_MS`), so a reminder marked as done in the app stops the alert within a few seconds. This costs about 6 extra requests per alert and nothing the rest of the time, which is why it was preferred over a permanent connection (Supabase Realtime websocket): that one would keep the Wi-Fi busy all day and drain the battery. The clock is set again from NTP only once an hour (`TIME_SYNC_INTERVAL_MS`).
+
 ```mermaid
 sequenceDiagram
     participant A as App
@@ -89,10 +91,10 @@ sequenceDiagram
         F->>DB: update last_seen_at, select settings + pending reminders
         F-->>E: { server_time, settings, reminders[] }
     end
-    E->>E: remind_at reached → LEDs + vibration
+    E->>E: remind_at reached → LEDs blink + buzzer beeps, then LEDs stay on
     A->>DB: mark as done (complete_reminder)
     E->>F: next sync: the reminder is no longer in the list
-    E->>E: LED off
+    E->>E: LED off (if no other reminder is due)
 ```
 
 ### 3. Marking a reminder as done
@@ -106,7 +108,7 @@ The device sees it at its next sync (at most 30 s later): the reminder is gone f
 
 ## Database
 
-See `database/schema.md`. Done: `devices.secret_hash` (authenticates the ESP32), a nullable `devices.user_id` (the ESP32 registers itself before being paired), the full default of `devices.settings`, `reminders.recurrence_days` (repeat on chosen days of the week), the `complete_reminder(reminder_id uuid, time_zone text)` function and `devices.pairing_code` (pairing, migration 003).
+See `database/schema.md`. Done: `devices.secret_hash` (authenticates the ESP32), a nullable `devices.user_id` (the ESP32 registers itself before being paired), the full default of `devices.settings`, `reminders.recurrence_days` (repeat on chosen days of the week), the `complete_reminder(reminder_id uuid, time_zone text)` function `devices.pairing_code` (pairing, migration 003) `profiles.avatar_path` + the Storage bucket `avatars` (profile photo, migration 004) and Realtime on `reminders` (live updates in the app, migration 005).
 
 `database/schema.sql` creates a new database. A database created with an older version is updated with the files of `database/migrations/`, run once each, in order, in the SQL Editor.
 
@@ -182,7 +184,7 @@ Screens outside `(tabs)/` (`reminders/`, `devices/`) are opened with `router.pus
 
 Environment variables go in `app/.env.local` (ignored by git): `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_KEY` (publishable key, never the secret one). Only variables starting with `EXPO_PUBLIC_` reach the app. Restart `npx expo start` after changing them.
 
-Packages added with `npx expo install`: `@supabase/supabase-js`, `@react-native-async-storage/async-storage` (keeps the session), `@expo/vector-icons` (Feather icons), `@react-native-community/datetimepicker` (date/time picker), `@expo-google-fonts/fredoka` and `@expo-google-fonts/nunito`, `expo-calendar` (phone calendars). With npm: `ical.js` (.ics parser: repeating events, time zones).
+Packages added with `npx expo install`: `@supabase/supabase-js`, `@react-native-async-storage/async-storage` (keeps the session), `@expo/vector-icons` (Feather icons), `@react-native-community/datetimepicker` (date/time picker), `@expo-google-fonts/fredoka` and `@expo-google-fonts/nunito`, `expo-calendar` (phone calendars), `expo-image-picker` (profile photo). With npm: `ical.js` (.ics parser: repeating events, time zones).
 
 ### Outside calendars
 
@@ -251,13 +253,19 @@ The data hooks are React contexts: each provider loads its data once and shares 
 
 ```ts
 useAuth(): { session: Session | null; user: User | null; isLoading: boolean }
-useProfile(): { profile: Profile | null; isLoading: boolean }               // falls back to the signup name
+useProfile(): {
+  profile: Profile | null; isLoading: boolean;   // falls back to the signup name
+  updateDisplayName(name): Promise<void>;
+  updateAvatar(image): Promise<void>;             // photo picked with expo-image-picker, Storage bucket "avatars"
+  removeAvatar(): Promise<void>;
+}
 useReminders(): {
   reminders: Reminder[];   // done ones included, sorted by due_at
   isLoading: boolean;      // only the first load
   error: string | null;
   refresh(): void;
   complete(reminderId): Promise<void>;
+  uncomplete(reminderId): Promise<void>;   // one-off reminder done by mistake: back to do
   create(input, deviceIds?): Promise<void>;
   update(reminderId, changes, deviceIds?): Promise<void>;   // deviceIds left out = links unchanged
   remove(reminderId): Promise<void>;
@@ -271,7 +279,8 @@ useDevices(): {
 useActionError(): { actionError: string | null; run(action, message): Promise<boolean>; clearActionError(): void }
 ```
 
-- `useReminders` and `useDevices` reload by themselves when the app comes back to the foreground (`AppState`), to show what changed meanwhile (online status, a reminder the device marked as done).
+- `useReminders` receives the changes of the reminders live (Supabase Realtime, `subscribeToReminders` in `services/reminders.ts`): a reminder added or done on another phone, or in the SQL Editor, shows without restarting the app. Needs the table in the `supabase_realtime` publication (migration 005).
+- `useReminders` and `useDevices` also reload by themselves when the app comes back to the foreground (`AppState`): Realtime is cut in the background, and the devices (online status) are not live.
 - Their actions don't catch errors: the screen wraps them with `run(...)` from `useActionError`, which shows a `Notice` and returns `false` if the action failed.
 
 ## Firmware (ESP32)
@@ -283,16 +292,19 @@ firmware/
 ├── platformio.ini    ← board, libraries, Serial speed
 ├── include/
 │   ├── config.h          ← pins, timeouts, sync interval, Edge Function paths
-│   ├── secrets.h         ← Wi-Fi credentials, Supabase URL + publishable key (ignored by git)
-│   ├── types.h           ← shared structs (Reminder)
+│   ├── secrets.h         ← Supabase URL + publishable key (ignored by git, copy secrets.example.h)
+│   ├── root_ca.h         ← root certificates trusted for HTTPS (setCACert)
+│   ├── types.h           ← shared structs (Reminder, DeviceSettings)
 │   ├── wifi_connection.h ← Wi-Fi + time (NTP)
 │   ├── sync_client.h     ← device secret (NVS) + Edge Function calls (register, sync) + JSON parsing
 │   ├── reminders.h       ← local list + due detection
-│   └── alerts.h          ← LED + vibration motor
+│   └── alerts.h          ← LEDs + passive buzzer
 └── src/
     ├── main.cpp      ← setup() + loop()
-    └── <module>.cpp  ← one per header above (config.h, secrets.h and types.h have none)
+    └── <module>.cpp  ← one per header above (config.h, secrets.h, root_ca.h and types.h have none)
 ```
+
+The Wi-Fi network is not in the code: it is chosen on the setup portal (WiFiManager) and saved in flash. Before the first build, copy `include/secrets.example.h` to `include/secrets.h` and fill in the project URL and publishable key (same values as `app/.env.local`).
 
 ### State machine
 
@@ -303,12 +315,20 @@ stateDiagram-v2
     [*] --> Idle: Wi-Fi OK, paired
     WifiSetup --> Pairing: Wi-Fi configured
     Pairing --> Idle: device-register returns paired = true
-    Idle --> Alerting: a reminder is due → blinking + vibration
-    Alerting --> Pending: vibrationDuration elapsed → LED stays on
+    Idle --> Alerting: a reminder is due → blinking + beeps
+    Alerting --> Pending: ALERT_DURATION_MS elapsed → LED stays on
     Alerting --> Idle: done in the app (gone at the next sync)
     Pending --> Idle: done in the app (gone at the next sync)
+    Pending --> Alerting: another reminder is due
     Idle --> Pairing: device-sync returns 401 (device deleted in the app)
 ```
+
+- **Alerting**: the LEDs (GPIO 2 and 4, `PIN_LEDS`) blink for `ALERT_DURATION_MS` (30 s). The passive buzzer (GPIO 5, `PIN_BUZZER`) beeps with them during the first `vibration_duration` seconds, if `BUZZER_ENABLED` and the "vibration" setting is on in the app. The ESP32 makes its sound with a square wave at `BUZZER_FREQUENCY_HZ`; the intensity setting is the volume (duty 0 to 50 %).
+- **Pending**: the LED stays on as long as a due reminder is not done, so a missed alert stays visible, even with the sound off. It turns off at the first sync after the task is done in the app (at most 30 s later).
+- One alert blinks at a time: a reminder that becomes due during another one's blinking waits for it to end.
+- The settings edited in the app (`vibration_enabled`, `vibration_intensity`, `vibration_duration`, `led_enabled`, `led_brightness`) come with every sync and apply right away. `led_color` is ignored for now: the LED has a single color.
+- Reminders already past at boot are alerted one after the other (the "alerted" flag is only kept in RAM).
+- On a 401, the device empties its list, turns the LED off and goes back to pairing: `device-register` creates its row again (same secret, same pairing code) and the pairing portal opens.
 
 ### Methods
 

@@ -76,29 +76,41 @@ export default function HomeScreen() {
             <Text style={styles.focusLabelText}>{t.today.nextUp}</Text>
           </View>
           <View style={styles.focusBody}>
-            <Text style={styles.focusTitle} numberOfLines={3}>
-              {next.title}
-            </Text>
+            <View style={styles.focusTexts}>
+              <Text style={styles.focusTitle} numberOfLines={3}>
+                {next.title}
+              </Text>
+              <View style={styles.focusWhen}>
+                <Feather name="clock" size={14} color={Colors.teal} />
+                <Text style={styles.focusWhenText}>
+                  {t.today.dayAt(
+                    isToday(next.due_at)
+                      ? t.common.today
+                      : new Date(next.due_at).toLocaleDateString(locale, { weekday: 'long' }),
+                    formatTime(next.due_at, locale),
+                  )}
+                </Text>
+              </View>
+            </View>
             <Pressable
               onPress={() => handleComplete(next.id)}
               accessibilityRole="button"
               accessibilityLabel={t.today.markDone(next.title)}
               style={({ pressed }) => [styles.doneButton, pressed && styles.doneButtonPressed]}>
-              <Feather name="check" size={26} color={Colors.white} />
+              {/* Empty until pressed: a filled green button looked already done. */}
+              {({ pressed }) => (
+                <Feather name="check" size={26} color={pressed ? Colors.white : Colors.textLight} />
+              )}
             </Pressable>
           </View>
-          <View style={styles.focusFooter}>
-            <Feather name="clock" size={14} color={Colors.teal} />
-            <Text style={styles.focusFooterText}>
-              {t.today.dayAt(
-                isToday(next.due_at)
-                  ? t.common.today
-                  : new Date(next.due_at).toLocaleDateString(locale, { weekday: 'long' }),
-                formatTime(next.due_at, locale),
-              )}
-              {next.details ? ` · ${next.details}` : ''}
-            </Text>
-          </View>
+          {/* Only when there is one: a title-only reminder keeps a compact card. */}
+          {next.details && (
+            <View style={styles.focusDetails}>
+              <Text style={styles.focusDetailsText} numberOfLines={4}>
+                {next.details}
+              </Text>
+            </View>
+          )}
         </Card>
       ) : (
         <Card variant="highlight">
@@ -176,10 +188,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
-    paddingVertical: 18,
+    marginTop: 10,
+  },
+  focusTexts: {
+    flex: 1,
+    gap: 6,
   },
   focusTitle: {
-    flex: 1,
     fontFamily: Fonts.titleMedium,
     fontSize: 26,
     lineHeight: 30,
@@ -191,29 +206,38 @@ const styles = StyleSheet.create({
     borderRadius: 27,
     borderWidth: 3,
     borderColor: Colors.ink,
-    backgroundColor: Colors.green,
+    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     boxShadow: `3px 3px 0 ${Colors.ink}`,
   },
   doneButtonPressed: {
+    backgroundColor: Colors.green,
     transform: [{ translateX: 2 }, { translateY: 2 }],
     boxShadow: `1px 1px 0 ${Colors.ink}`,
   },
-  focusFooter: {
+  focusWhen: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingTop: 14,
-    borderTopWidth: 2,
-    borderTopColor: 'rgba(23, 50, 77, 0.2)',
-    borderStyle: 'dashed',
+    gap: 6,
   },
-  focusFooterText: {
-    flex: 1,
+  focusWhenText: {
+    flexShrink: 1,
     fontFamily: Fonts.bodyBold,
     fontSize: 13,
     color: Colors.teal,
+  },
+  focusDetails: {
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 2,
+    borderTopColor: 'rgba(23, 50, 77, 0.2)',
+    borderStyle: 'dashed', // on a View: a dashed border on a Text is not drawn on Android
+  },
+  focusDetailsText: {
+    fontFamily: Fonts.body,
+    fontSize: 14,
+    color: Colors.text,
   },
   emptyText: {
     marginTop: 6,

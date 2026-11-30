@@ -4,17 +4,12 @@
 
 static Reminder *reminders = nullptr;
 
-// Refreshes the list.
-// Returns false if the update failed (the old list is kept).
-bool updateReminders() {
+// Refreshes the list from the device-sync JSON.
+// Returns false if the JSON is invalid (the old list is kept).
+bool updateReminders(const String &json) {
     Reminder* oldReminders = reminders;
 
-    String body;
-    if (!fetchSyncJson(body)) {
-        return false;
-    }
-
-    Reminder* newReminders = parseReminders(body);
+    Reminder* newReminders = parseReminders(json);
     if (newReminders == nullptr) {
         return false;
     }
@@ -66,6 +61,40 @@ void markAlerted(const char *id){
             break;
         }
     }
+}
+
+// Empties the list (the device was deleted in the app).
+void clearReminders() {
+    delete[] reminders;
+    reminders = nullptr;
+}
+
+// True if at least one reminder is due (remindAt <= now), alerted or not.
+bool hasDueReminder(time_t now) {
+    if (reminders == nullptr) {
+        return false;
+    }
+
+    for (const Reminder* r = reminders; r->id[0] != '\0'; ++r) {
+        if (r->remindAt <= now) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// True if the reminder `id` is still in the list and due (remindAt <= now).
+bool isReminderDue(const char *id, time_t now){
+    if (reminders == nullptr) {
+        return false;
+    }
+
+    for (const Reminder* r = reminders; r->id[0] != '\0'; ++r) {
+        if (strcmp(r->id, id) == 0) {
+            return r->remindAt <= now;
+        }
+    }
+    return false;
 }
 
 // Debug: prints the whole list on Serial.

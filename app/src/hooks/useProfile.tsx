@@ -2,7 +2,13 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { User } from '@supabase/supabase-js';
 import type { Profile } from '@/types/models';
 import { useAuth } from './useAuth';
-import { getProfile, updateProfile } from '@/services/profile';
+import {
+  getProfile,
+  removeAvatar as removeAvatarFile,
+  updateProfile,
+  uploadAvatar,
+  type PickedImage,
+} from '@/services/profile';
 
 export type UseProfileResult = {
   /** The profile of the logged-in user, null while loading or if logged out. */
@@ -13,6 +19,16 @@ export type UseProfileResult = {
    * @throws If the network fails: the screen shows the error.
    */
   updateDisplayName: (displayName: string) => Promise<void>;
+  /**
+   * Replaces the profile photo with a photo picked on the phone.
+   * @throws If the upload fails: the screen shows the error, the old photo is kept.
+   */
+  updateAvatar: (image: PickedImage) => Promise<void>;
+  /**
+   * Removes the profile photo (the initials are shown again). Does nothing without a photo.
+   * @throws If the network fails.
+   */
+  removeAvatar: () => Promise<void>;
 };
 
 const ProfileContext = createContext<UseProfileResult | undefined>(undefined);
@@ -26,6 +42,7 @@ function profileFromSession(user: User): Profile {
   return {
     id: user.id,
     display_name: typeof displayName === 'string' ? displayName : null,
+    avatar_path: null,
     created_at: user.created_at,
   };
 }
@@ -79,8 +96,21 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     setProfile(updated);
   };
 
+  const updateAvatar = async (image: PickedImage) => {
+    if (!userId) return;
+    const updated = await uploadAvatar(userId, image, profile?.avatar_path ?? null);
+    setProfile(updated);
+  };
+
+  const removeAvatar = async () => {
+    if (!userId || !profile?.avatar_path) return;
+    const updated = await removeAvatarFile(userId, profile.avatar_path);
+    setProfile(updated);
+  };
+
   return (
-    <ProfileContext.Provider value={{ profile, isLoading, updateDisplayName }}>
+    <ProfileContext.Provider
+      value={{ profile, isLoading, updateDisplayName, updateAvatar, removeAvatar }}>
       {children}
     </ProfileContext.Provider>
   );

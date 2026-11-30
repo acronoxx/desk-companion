@@ -178,6 +178,32 @@ export async function completeReminder(reminderId: string): Promise<Reminder> {
 }
 
 /**
+ * Marks a done reminder as not done again (completed_at = null): it is back in the to-do
+ * list and on the devices, which alert again if its reminder time is already past.
+ * Only for one-off reminders: a recurring one is never "done", it moved to its next occurrence.
+ *
+ * @param userId - The user's id (session.user.id).
+ * @param reminderId - The reminder's id.
+ * @returns The updated reminder.
+ * @throws If the reminder does not exist or the network fails.
+ */
+export async function uncompleteReminder(userId: string, reminderId: string): Promise<Reminder> {
+  const { data, error } = await supabase
+    .from('reminders')
+    .update({ completed_at: null })
+    .eq('user_id', userId)
+    .eq('id', reminderId)
+    .select()
+    .single();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return data;
+}
+
+/**
  * Deletes a reminder. Its links to the devices are deleted with it.
  *
  * @param userId - The user's id (session.user.id).
@@ -203,4 +229,45 @@ export async function deleteReminder(userId: string, reminderId: string): Promis
  */
 export function isReminderCompleted(reminder: Reminder): boolean {
   return reminder.completed_at !== null;
+}
+
+/** What changed in the reminders table, as told by Supabase Realtime. */
+export type ReminderChange =
+  | { type: 'upsert'; reminder: Reminder } // created or changed
+  | { type: 'delete'; reminderId: string };
+
+/**
+ * Listens to the changes of a user's reminders (Supabase Realtime), made anywhere:
+ * another phone, the SQL Editor, the complete_reminder function...
+ * Needs the reminders table in the supabase_realtime publication (migration 005).
+ * RLS applies: only the user's own rows are sent.
+ *
+ * @param userId - The user's id (session.user.id).
+ * @param onChange - Called for every change.
+ * @returns A function that stops listening.
+ */
+export function subscribeToReminders(
+  userId: string,
+  onChange: (change: ReminderChange) => void,
+): () => void {
+  const channel = supabase
+    .channel(`reminders:${userId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'reminders', filter: `user_id=eq.${userId}` },
+      (payload) => {
+        if (payload.eventType === 'DELETE') {
+          // A deleted row only comes with its primary key.
+          const reminderId = (payload.old as Partial<Reminder>).id;
+          if (reminderId) onChange({ type: 'delete', reminderId });
+        } else {
+          onChange({ type: 'upsert', reminder: payload.new as Reminder });
+        }
+      },
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
 }

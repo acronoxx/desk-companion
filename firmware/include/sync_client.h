@@ -25,9 +25,16 @@ const char *getPairingCode();
 bool registerDevice(bool &paired);
 
 // Sends GET device-sync.
-// Fills `body` with the response and returns true on HTTP 200,
-// false otherwise (no Wi-Fi, timeout, 401 wrong secret, 5xx...).
-bool fetchSyncJson(String &body);
+// Returns the HTTP status and fills `body` with the response when it is 200 (HTTP_CODE_OK).
+// 401 (HTTP_CODE_UNAUTHORIZED): the server doesn't know this device anymore
+// (deleted in the app), it must register and be paired again.
+// Negative: no answer (no Wi-Fi, timeout...). Other codes: server error (5xx...).
+int fetchSyncJson(String &body);
+
+// Reads the "settings" object of the device-sync JSON into `settings`.
+// A missing key keeps its current value; numbers are clamped to their range.
+// Returns false if the JSON is invalid or has no "settings" (`settings` unchanged).
+bool parseSettings(const String &json, DeviceSettings &settings);
 
 // Parses the device-sync JSON into a new[]-allocated array of Reminder,
 // terminated by an entry whose id[0] == '\0'.

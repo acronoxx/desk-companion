@@ -17,7 +17,15 @@
           "calendarPermission": "Desk Companion shows your calendar events next to your reminders."
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Desk Companion uses a photo from your library as your profile picture.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

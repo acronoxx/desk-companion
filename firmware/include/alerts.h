@@ -1,20 +1,35 @@
 #pragma once
 #include <Arduino.h>
+#include "types.h"
 
-// LED + optional vibration motor. Never blocking: updateAlert() animates.
+// LEDs + optional passive buzzer. Never blocking: updateAlert() animates.
+//
+// An alert has two phases:
+//   blinking : the LEDs blink for ALERT_DURATION_MS, the buzzer beeps with them
+//              during the first vibrationDuration seconds (if enabled);
+//   pending  : then the LED stays on, until the reminder is done in the app
+//              (main.cpp calls stopAlert() after the sync that shows it).
+// So even with the sound off, a missed alert stays visible.
 
-// Sets up the pins (PWM). Call once in setup().
+// Sets up the pins (PWM) and turns everything off. Call once in setup().
 void alertsBegin();
 
-// Starts an alert: the LED blinks (and the motor vibrates if enabled)
-// for ALERT_DURATION_MS, then it stops by itself.
+// Uses the settings from the app (brightness, intensity...). Applied right away,
+// also to an alert that is running.
+void applyAlertSettings(const DeviceSettings &settings);
+
+// Starts an alert: blinking phase, then pending phase by itself.
 void startAlert();
 
-// Call at every loop(): blinks the LED and stops the alert when its time is up.
+// Call at every loop(): blinks the LED and moves to the pending phase when its time is up.
 void updateAlert();
 
-// Stops the alert now (LED and motor off).
+// Ends the blinking phase now: LEDs steady on, buzzer off.
+// Used when the blinking reminder was done but another one is still pending.
+void showPending();
+
+// Stops the alert now (LEDs and buzzer off).
 void stopAlert();
 
-// True while an alert is running.
+// True during the blinking phase only (not while the LED is just steady on).
 bool isAlerting();

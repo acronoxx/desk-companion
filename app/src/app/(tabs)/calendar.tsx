@@ -38,7 +38,7 @@ function eventDayKeys(event: CalendarEvent): string[] {
 
 export default function CalendarScreen() {
   const { t, locale } = useLanguage();
-  const { reminders, error, complete } = useReminders();
+  const { reminders, error, complete, uncomplete } = useReminders();
   const { actionError, run } = useActionError();
   const { events } = useCalendarEvents();
   const [month, setMonth] = useState(() => new Date());
@@ -70,6 +70,9 @@ export default function CalendarScreen() {
   const handleComplete = (reminderId: string) =>
     run(() => complete(reminderId), t.reminders.completeError);
 
+  const handleUncomplete = (reminderId: string) =>
+    run(() => uncomplete(reminderId), t.reminders.uncompleteError);
+
   const goToToday = () => {
     setMonth(new Date());
     setSelected(new Date());
@@ -91,6 +94,7 @@ export default function CalendarScreen() {
           selected={selected}
           onSelect={setSelected}
           onChangeMonth={changeMonth}
+          onPickMonth={setMonth}
           markedDays={markedDays}
           eventDays={eventDays}
         />
@@ -121,6 +125,7 @@ export default function CalendarScreen() {
               key={reminder.id}
               reminder={reminder}
               onComplete={handleComplete}
+              onUncomplete={handleUncomplete}
               onPress={(reminderId) =>
                 router.push({ pathname: '/reminders/[id]', params: { id: reminderId } })
               }

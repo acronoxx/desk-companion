@@ -22,6 +22,7 @@ erDiagram
     PROFILES {
         uuid id PK, FK
         text display_name "first name from the signup"
+        text avatar_path "photo in Storage, nullable"
         timestamptz created_at
     }
 
@@ -82,6 +83,8 @@ A profile is created by the `on_auth_user_created` trigger (function `handle_new
 |---|---|
 | `display_name` | Name shown in the app, never `null` or empty (spaces only counts as empty). The first name typed at signup: the app sends it in the user metadata (`display_name`) and the trigger copies it. Without one (account created from the dashboard), the part of the email before the `@` (`alice.martin@school.fr` → `alice.martin`). |
 
+| `avatar_path` | Path of the profile photo in the Storage bucket `avatars` (`<user id>/<timestamp>.jpg`), `null` = the app shows the initials. Every upload gets a new name, so a cached old photo is never shown, and the old file is deleted. |
+
 To change the default, edit `handle_new_user` in `schema.sql`, then run that block again in the SQL Editor (`create or replace function`). Existing profiles are not updated.
 
 ## Reminders and devices
@@ -138,6 +141,7 @@ Each user can only read and change their own rows (Row Level Security).
 | `devices` | read, update, delete. **Not create**: the ESP32 creates its own row (Edge Function `device-register`), otherwise anyone could claim someone else's serial number. |
 | `reminders` | everything |
 | `reminder_devices` | read, create, delete, only if both the reminder **and** the device belong to the user |
+| Storage `avatars` | upload and delete files in its own folder (`<user id>/`). The bucket is public: a photo is shown with its URL. |
 
 ## Device registration
 

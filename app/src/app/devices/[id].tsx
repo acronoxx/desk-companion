@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import Badge from '@/components/ui/Badge';
@@ -18,6 +18,7 @@ import { useDevices } from '@/hooks/useDevices';
 import { useLanguage } from '@/hooks/useLanguage';
 import { isDeviceOnline } from '@/services/devices';
 import type { Device, DeviceSettings } from '@/types/models';
+import { confirmAction } from '@/lib/confirm';
 
 /** Colors the LED can take, from the app palette. */
 const LED_COLORS = [
@@ -80,18 +81,16 @@ function DeviceForm({ device }: { device: Device }) {
     if (isSaved) router.back();
   };
 
-  const confirmDelete = () => {
-    Alert.alert(t.devices.removeConfirm(device.name), t.devices.removeConfirmText, [
-      { text: t.common.cancel, style: 'cancel' },
-      {
-        text: t.devices.remove,
-        style: 'destructive',
-        onPress: async () => {
-          const isDeleted = await run(() => remove(device.id), t.devices.removeError);
-          if (isDeleted) router.back();
-        },
-      },
-    ]);
+  const confirmDelete = async () => {
+    const isConfirmed = await confirmAction({
+      title: t.devices.removeConfirm(device.name),
+      message: t.devices.removeConfirmText,
+      confirmLabel: t.devices.remove,
+      cancelLabel: t.common.cancel,
+    });
+    if (!isConfirmed) return;
+    const isDeleted = await run(() => remove(device.id), t.devices.removeError);
+    if (isDeleted) router.back();
   };
 
   return (

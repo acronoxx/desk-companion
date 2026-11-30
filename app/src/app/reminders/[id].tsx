@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import Feather from '@expo/vector-icons/Feather';
 import ReminderForm, { type ReminderFormValues } from '@/components/ReminderForm';
@@ -15,11 +15,12 @@ import { useDevices } from '@/hooks/useDevices';
 import { useReminders } from '@/hooks/useReminders';
 import { useLanguage } from '@/hooks/useLanguage';
 import { getReminderDeviceIds } from '@/services/reminders';
+import { confirmAction } from '@/lib/confirm';
 
 export default function EditReminderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useLanguage();
-  const { reminders, isLoading, update, complete, remove } = useReminders();
+  const { reminders, isLoading, update, complete, uncomplete, remove } = useReminders();
   const { devices } = useDevices();
   const { actionError, run } = useActionError();
   /** The devices the reminder is shown on now. null while loading. */
@@ -56,18 +57,18 @@ export default function EditReminderScreen() {
     if (isDoneNow) router.back();
   };
 
-  const confirmDelete = () => {
-    Alert.alert(t.reminders.deleteConfirm, t.reminders.deleteConfirmText, [
-      { text: t.common.cancel, style: 'cancel' },
-      {
-        text: t.common.delete,
-        style: 'destructive',
-        onPress: async () => {
-          const isDeleted = await run(() => remove(id), t.reminders.deleteError);
-          if (isDeleted) router.back();
-        },
-      },
-    ]);
+  const handleUncomplete = () => run(() => uncomplete(id), t.reminders.uncompleteError);
+
+  const confirmDelete = async () => {
+    const isConfirmed = await confirmAction({
+      title: t.reminders.deleteConfirm,
+      message: t.reminders.deleteConfirmText,
+      confirmLabel: t.common.delete,
+      cancelLabel: t.common.cancel,
+    });
+    if (!isConfirmed) return;
+    const isDeleted = await run(() => remove(id), t.reminders.deleteError);
+    if (isDeleted) router.back();
   };
 
   // ----- Loading / not found -----
@@ -106,7 +107,14 @@ export default function EditReminderScreen() {
       {actionError && <Notice tone="error" message={actionError} />}
       {linksError && <Notice tone="error" message={linksError} />}
 
-      {!isDone && (
+      {isDone ? (
+        <Button
+          label={t.reminders.markAsNotDone}
+          icon="rotate-ccw"
+          variant="secondary"
+          onPress={handleUncomplete}
+        />
+      ) : (
         <Button
           label={reminder.recurrence ? t.reminders.doneNext : t.reminders.markAsDone}
           icon="check-circle"

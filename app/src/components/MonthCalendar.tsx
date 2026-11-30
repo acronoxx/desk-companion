@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Feather from '@expo/vector-icons/Feather';
 import { Colors } from '@/constants/Colors';
@@ -12,6 +13,8 @@ type MonthCalendarProps = {
   onSelect: (day: Date) => void;
   /** Called with -1 or +1 when the arrows are pressed. */
   onChangeMonth: (delta: -1 | 1) => void;
+  /** Called with the 1st of the month picked in the month / year picker (title pressed). */
+  onPickMonth: (month: Date) => void;
   /** Days with reminders to do (coral dot), as `Date.toDateString()` keys. */
   markedDays: Set<string>;
   /** Days with events of outside calendars (teal dot), same keys. */
@@ -40,19 +43,44 @@ function monthWeeks(month: Date): (Date | null)[][] {
   return weeks;
 }
 
-/** A month grid: arrows to change month, dots under the days that have reminders or events. */
+/** The 12 months, as rows of 3 (Jan Feb Mar / Apr May Jun...). */
+const MONTH_ROWS = [0, 3, 6, 9].map((start) => [start, start + 1, start + 2]);
+
+/**
+ * A month grid: arrows to change month, dots under the days that have reminders or events.
+ * Pressing the title opens a month / year picker in place of the grid: the arrows then
+ * change the year, a month closes it.
+ */
 export default function MonthCalendar({
   month,
   selected,
   onSelect,
   onChangeMonth,
+  onPickMonth,
   markedDays,
   eventDays,
 }: MonthCalendarProps) {
   const { t, locale } = useLanguage();
-  const todayKey = new Date().toDateString();
+  /** The year shown in the picker. null = picker closed, the days are shown. */
+  const [pickerYear, setPickerYear] = useState<number | null>(null);
+  const isPicking = pickerYear !== null;
+  const today = new Date();
+  const todayKey = today.toDateString();
   const selectedKey = selected.toDateString();
-  const title = month.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+  const title = isPicking
+    ? String(pickerYear)
+    : month.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
+
+  const handleArrow = (delta: -1 | 1) => {
+    if (isPicking) setPickerYear(pickerYear + delta);
+    else onChangeMonth(delta);
+  };
+
+  const pickMonth = (monthIndex: number) => {
+    if (pickerYear === null) return;
+    onPickMonth(new Date(pickerYear, monthIndex, 1));
+    setPickerYear(null);
+  };
 
   return (
     <View>
@@ -60,68 +88,118 @@ export default function MonthCalendar({
       <View style={styles.toolbar}>
         <ArrowButton
           icon="chevron-left"
-          label={t.calendar.previousMonth}
-          onPress={() => onChangeMonth(-1)}
+          label={isPicking ? t.calendar.previousYear : t.calendar.previousMonth}
+          onPress={() => handleArrow(-1)}
         />
-        <Text style={styles.title}>{title}</Text>
+        <Pressable
+          onPress={() => setPickerYear(isPicking ? null : month.getFullYear())}
+          accessibilityRole="button"
+          accessibilityLabel={isPicking ? t.calendar.closePicker : t.calendar.openPicker}
+          accessibilityState={{ expanded: isPicking }}
+          hitSlop={6}
+          style={({ pressed }) => [styles.titleButton, pressed && styles.titleButtonPressed]}>
+          <Text style={styles.title}>{title}</Text>
+          <Feather name={isPicking ? 'chevron-up' : 'chevron-down'} size={18} color={Colors.ink} />
+        </Pressable>
         <ArrowButton
           icon="chevron-right"
-          label={t.calendar.nextMonth}
-          onPress={() => onChangeMonth(1)}
+          label={isPicking ? t.calendar.nextYear : t.calendar.nextMonth}
+          onPress={() => handleArrow(1)}
         />
       </View>
 
-      {/* ----- Weekday names ----- */}
-      <View style={styles.week}>
-        {t.recurrence.dayShort.map((weekday) => (
-          <Text key={weekday} style={[styles.cell, styles.weekday]}>
-            {weekday}
-          </Text>
+      {/* ----- Month / year picker, in place of the days ----- */}
+      {isPicking &&
+        MONTH_ROWS.map((row) => (
+          <View key={row[0]} style={styles.monthRow}>
+            {row.map((monthIndex) => {
+              const isShown = monthIndex === month.getMonth() && pickerYear === month.getFullYear();
+              const isCurrent =
+                monthIndex === today.getMonth() && pickerYear === today.getFullYear();
+              const label = new Date(pickerYear, monthIndex, 1).toLocaleDateString(locale, {
+                month: 'short',
+              });
+              return (
+                <Pressable
+                  key={monthIndex}
+                  onPress={() => pickMonth(monthIndex)}
+                  accessibilityRole="button"
+                  accessibilityLabel={new Date(pickerYear, monthIndex, 1).toLocaleDateString(
+                    locale,
+                    { month: 'long', year: 'numeric' },
+                  )}
+                  accessibilityState={{ selected: isShown }}
+                  style={({ pressed }) => [
+                    styles.monthCell,
+                    isCurrent && styles.dayToday,
+                    isShown && styles.daySelected,
+                    pressed && !isShown && styles.monthCellPressed,
+                  ]}>
+                  <Text
+                    style={[styles.dayText, isCurrent && !isShown && styles.dayTextToday]}
+                    numberOfLines={1}>
+                    {label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         ))}
-      </View>
+
+      {/* ----- Weekday names ----- */}
+      {!isPicking && (
+        <View style={styles.week}>
+          {t.recurrence.dayShort.map((weekday) => (
+            <Text key={weekday} style={[styles.cell, styles.weekday]}>
+              {weekday}
+            </Text>
+          ))}
+        </View>
+      )}
 
       {/* ----- Days, one row per week ----- */}
-      {monthWeeks(month).map((week, weekIndex) => (
-        <View key={weekIndex} style={styles.week}>
-          {week.map((day, index) => {
-            if (day === null) return <View key={`empty-${index}`} style={styles.cell} />;
+      {!isPicking &&
+        monthWeeks(month).map((week, weekIndex) => (
+          <View key={weekIndex} style={styles.week}>
+            {week.map((day, index) => {
+              if (day === null) return <View key={`empty-${index}`} style={styles.cell} />;
 
-            const key = day.toDateString();
-            const isSelected = key === selectedKey;
-            const isToday = key === todayKey;
+              const key = day.toDateString();
+              const isSelected = key === selectedKey;
+              const isToday = key === todayKey;
 
-            return (
-              <Pressable
-                key={key}
-                onPress={() => onSelect(day)}
-                accessibilityRole="button"
-                accessibilityLabel={day.toLocaleDateString(locale, {
-                  weekday: 'long',
-                  day: 'numeric',
-                  month: 'long',
-                })}
-                accessibilityState={{ selected: isSelected }}
-                style={styles.cell}>
-                <View
-                  style={[
-                    styles.day,
-                    isToday && styles.dayToday,
-                    isSelected && styles.daySelected,
-                  ]}>
-                  <Text style={[styles.dayText, isToday && !isSelected && styles.dayTextToday]}>
-                    {day.getDate()}
-                  </Text>
-                </View>
-                {/* Fixed height, so days with and without dots line up. */}
-                <View style={styles.dots}>
-                  {markedDays.has(key) && <View style={[styles.dot, styles.dotVisible]} />}
-                  {eventDays?.has(key) && <View style={[styles.dot, styles.dotEvent]} />}
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
-      ))}
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => onSelect(day)}
+                  accessibilityRole="button"
+                  accessibilityLabel={day.toLocaleDateString(locale, {
+                    weekday: 'long',
+                    day: 'numeric',
+                    month: 'long',
+                  })}
+                  accessibilityState={{ selected: isSelected }}
+                  style={styles.cell}>
+                  <View
+                    style={[
+                      styles.day,
+                      isToday && styles.dayToday,
+                      isSelected && styles.daySelected,
+                    ]}>
+                    <Text style={[styles.dayText, isToday && !isSelected && styles.dayTextToday]}>
+                      {day.getDate()}
+                    </Text>
+                  </View>
+                  {/* Fixed height, so days with and without dots line up. */}
+                  <View style={styles.dots}>
+                    {markedDays.has(key) && <View style={[styles.dot, styles.dotVisible]} />}
+                    {eventDays?.has(key) && <View style={[styles.dot, styles.dotEvent]} />}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ))}
     </View>
   );
 }
@@ -155,10 +233,40 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
+  titleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 14,
+  },
+  titleButtonPressed: {
+    backgroundColor: Colors.surfaceAlt,
+  },
   title: {
     fontFamily: Fonts.title,
     fontSize: 22,
     color: Colors.ink,
+  },
+
+  // ----- Month / year picker -----
+  monthRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 10,
+  },
+  monthCell: {
+    flex: 1,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthCellPressed: {
+    backgroundColor: Colors.surfaceAlt,
   },
   arrow: {
     width: 38,

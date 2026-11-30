@@ -9,6 +9,8 @@ import {
   deleteReminder,
   getReminders,
   setReminderDevices,
+  subscribeToReminders,
+  uncompleteReminder,
   updateReminder,
 } from '@/services/reminders';
 
@@ -22,6 +24,8 @@ export type UseRemindersResult = {
   refresh: () => void;
   /** Marks a reminder as done. A recurring reminder moves to its next occurrence instead. */
   complete: (reminderId: string) => Promise<void>;
+  /** Marks a done (one-off) reminder as not done again. */
+  uncomplete: (reminderId: string) => Promise<void>;
   /**
    * Creates a reminder from the form fields.
    * deviceIds: the devices that alert (none = only visible in the app).
@@ -50,7 +54,9 @@ function byDueDate(a: Reminder, b: Reminder): number {
 /**
  * Loads the reminders of the logged-in user once and shares them with every screen below.
  * An action done on one tab (complete, create...) shows on the others right away.
- * Reloads when the app comes back to the foreground, to catch the changes made by the device.
+ * Changes made elsewhere (another phone, the SQL Editor...) arrive live through Supabase Realtime.
+ * Also reloads when the app comes back to the foreground: Realtime is cut in the background,
+ * the changes made meanwhile are caught this way.
  * Placed in the root _layout.tsx.
  */
 export function RemindersProvider({ children }: { children: ReactNode }) {
@@ -100,6 +106,20 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     };
   }, [userId, reloadCount]);
 
+  // Live changes. An echo of the app's own actions is harmless: same row, replaced again.
+  useEffect(() => {
+    if (!userId) return;
+    return subscribeToReminders(userId, (change) => {
+      setReminders((current) => {
+        if (change.type === 'delete') {
+          return current.filter((reminder) => reminder.id !== change.reminderId);
+        }
+        const others = current.filter((reminder) => reminder.id !== change.reminder.id);
+        return [...others, change.reminder].sort(byDueDate);
+      });
+    });
+  }, [userId]);
+
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();
@@ -114,6 +134,14 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
     // A recurring reminder comes back with a new due_at, so the list is sorted again.
     setReminders((current) =>
       current.map((reminder) => (reminder.id === updated.id ? updated : reminder)).sort(byDueDate),
+    );
+  };
+
+  const uncomplete = async (reminderId: string) => {
+    if (!userId) return;
+    const updated = await uncompleteReminder(userId, reminderId);
+    setReminders((current) =>
+      current.map((reminder) => (reminder.id === updated.id ? updated : reminder)),
     );
   };
 
@@ -146,7 +174,17 @@ export function RemindersProvider({ children }: { children: ReactNode }) {
 
   return (
     <RemindersContext.Provider
-      value={{ reminders, isLoading, error, refresh, complete, create, update, remove }}>
+      value={{
+        reminders,
+        isLoading,
+        error,
+        refresh,
+        complete,
+        uncomplete,
+        create,
+        update,
+        remove,
+      }}>
       {children}
     </RemindersContext.Provider>
   );
