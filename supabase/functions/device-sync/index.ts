@@ -1,4 +1,4 @@
-// device-sync — called by the ESP32 every 30 s.
+// device-sync — called by the ESP32 every few seconds.
 //
 // Returns the device settings and its pending reminders (not completed),
 // sorted by remind_at. Times are Unix seconds (UTC): no date parsing on the ESP32.

@@ -2,7 +2,8 @@
 #include <Arduino.h>
 #include "types.h"
 
-// LEDs + optional passive buzzer. Never blocking: updateAlert() animates.
+// LEDs + optional passive buzzer. Never blocking: a task of its own animates them,
+// so they keep blinking while loop() waits for the server.
 //
 // An alert has two phases:
 //   blinking : the LEDs blink for ALERT_DURATION_MS, the buzzer beeps with them
@@ -11,7 +12,8 @@
 //              (main.cpp calls stopAlert() after the sync that shows it).
 // So even with the sound off, a missed alert stays visible.
 
-// Sets up the pins (PWM) and turns everything off. Call once in setup().
+// Sets up the pins (PWM), turns everything off and starts the blinking task.
+// Call once in setup(), before any other function of this module.
 void alertsBegin();
 
 // Uses the settings from the app (brightness, intensity...). Applied right away,
@@ -20,9 +22,6 @@ void applyAlertSettings(const DeviceSettings &settings);
 
 // Starts an alert: blinking phase, then pending phase by itself.
 void startAlert();
-
-// Call at every loop(): blinks the LED and moves to the pending phase when its time is up.
-void updateAlert();
 
 // Ends the blinking phase now: LEDs steady on, buzzer off.
 // Used when the blinking reminder was done but another one is still pending.

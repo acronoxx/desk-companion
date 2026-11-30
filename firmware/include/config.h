@@ -39,15 +39,16 @@ constexpr uint32_t PWM_FREQUENCY_HZ    = 5000;  // LEDs: fast enough to see no f
 constexpr uint8_t  PWM_RESOLUTION      = 8;     // bits: duty from 0 to 255
 
 // Sync configuration
-constexpr uint32_t SYNC_INTERVAL_MS = 30000; // how often the device asks for its reminders
+// Short for a quick reaction to the app. The price: battery, and Edge Function calls
+// (every 5 s, about 520 000 per month for one device that stays on: watch the Supabase quota).
+constexpr uint32_t SYNC_INTERVAL_MS = 5000;  // how often the device asks for its reminders
 // Faster sync while an alert runs, so a reminder marked as done in the app stops it
-// within a few seconds. Only during alerts (~6 extra requests per alert).
-// Set it to SYNC_INTERVAL_MS to turn it off.
-constexpr uint32_t ALERT_SYNC_INTERVAL_MS = 5000;
+// almost at once. Set it to SYNC_INTERVAL_MS to turn it off.
+constexpr uint32_t ALERT_SYNC_INTERVAL_MS = 2000;
 // How often the clock is set again from NTP. The ESP32 clock drifts slowly:
 // once an hour is plenty, and an NTP request can block up to NTP_TIMEOUT_MS.
 constexpr uint32_t TIME_SYNC_INTERVAL_MS  = 3600000; // 1 hour
-constexpr uint32_t PAIRING_POLL_MS  = 5000;  // how often an unpaired device asks if it was paired
+constexpr uint32_t PAIRING_POLL_MS  = 2000;  // how often an unpaired device asks if it was paired
 constexpr uint16_t HTTP_TIMEOUT_MS  = 5000;  // max wait for the server's answer
 constexpr size_t   MAX_REMINDERS    = 20;    // reminders kept in RAM
 

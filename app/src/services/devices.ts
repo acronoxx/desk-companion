@@ -136,7 +136,7 @@ export async function deleteDevice(userId: string, deviceId: string): Promise<vo
 }
 
 /**
- * Tells if a device synced recently. The ESP32 syncs every 30 s.
+ * Tells if a device synced recently. The ESP32 syncs every few seconds.
  *
  * @param device - The device, as returned by getDevices or getDevice.
  * @returns True if it was seen in the last 5 minutes, false if not or if it never connected.

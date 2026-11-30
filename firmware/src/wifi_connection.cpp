@@ -15,9 +15,20 @@ static String apName() {
 // and the pairing portal (non-blocking, in loop()) are the same WiFiManager.
 static WiFiManager wm;
 
-// The big title of the portal's home page.
+// Shows the code in big at the top of every portal page (home, Wi-Fi choice, saved).
+// WiFiManager only lets us add to <head>, so a style draws the text before the page.
 static void showPairingCode(const char *pairingCode) {
-    wm.setTitle(String("Pairing code: ") + pairingCode);
+    // static: WiFiManager keeps the pointer, not a copy.
+    static char head[320];
+    snprintf(head, sizeof(head),
+             "<style>"
+             "body::before{content:'Tape ce code dans l\\'app';display:block;margin-top:16px;font-size:18px}"
+             ".wrap::before{content:'%s';display:block;margin:8px 0 16px;padding:12px;"
+             "border:3px solid;border-radius:12px;font:bold 44px monospace;letter-spacing:6px}"
+             "</style>",
+             pairingCode);
+    wm.setCustomHeadElement(head);
+    wm.setTitle("Desk Companion");
 }
 
 // Connects to a WPA2-Personal network (hotspot, home router).
@@ -34,6 +45,7 @@ bool connectWifi(const char *pairingCode) {
     bool isConnected = wm.autoConnect(apName().c_str());
     if (isConnected) {
         WiFi.setAutoReconnect(true);
+        WiFi.setSleep(false); // no modem sleep: faster answers, uses more battery
     }
     return isConnected;
 }

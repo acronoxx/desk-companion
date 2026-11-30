@@ -67,16 +67,16 @@ sequenceDiagram
     A->>F: device-claim { code, name } (with the user's JWT)
     F->>F: finds the row waiting with this code, sets user_id + name, clears pairing_code
     F-->>A: the paired device
-    E->>F: device-register (re-polls every 5 s)
+    E->>F: device-register (re-polls every 2 s)
     F-->>E: { paired: true }
     E->>E: closes the access point, switches to normal mode
 ```
 
 ### 2. Syncing reminders
 
-Simple polling: every 30 s, the ESP32 asks for its upcoming reminders. It keeps the list in memory, so it still alerts if the Wi-Fi drops between two calls.
+Simple polling: every 5 s (`SYNC_INTERVAL_MS`), the ESP32 asks for its upcoming reminders. It keeps the list in memory, so it still alerts if the Wi-Fi drops between two calls.
 
-While an alert runs, it polls every 5 s instead (`ALERT_SYNC_INTERVAL_MS`), so a reminder marked as done in the app stops the alert within a few seconds. This costs about 6 extra requests per alert and nothing the rest of the time, which is why it was preferred over a permanent connection (Supabase Realtime websocket): that one would keep the Wi-Fi busy all day and drain the battery. The clock is set again from NTP only once an hour (`TIME_SYNC_INTERVAL_MS`).
+While an alert runs, it polls every 2 s instead (`ALERT_SYNC_INTERVAL_MS`), so a reminder marked as done in the app stops the alert within a few seconds. Speed was preferred over battery life: the Wi-Fi modem sleep is off and the HTTPS connection is kept open between requests. Mind the Edge Function quota (about 520 000 calls per month for one device that stays on). The clock is set again from NTP only once an hour (`TIME_SYNC_INTERVAL_MS`).
 
 ```mermaid
 sequenceDiagram
@@ -86,7 +86,7 @@ sequenceDiagram
     participant E as ESP32
 
     A->>DB: insert reminder (RLS)
-    loop every 30 s
+    loop every 5 s
         E->>F: GET (x-device-serial, x-device-secret)
         F->>DB: update last_seen_at, select settings + pending reminders
         F-->>E: { server_time, settings, reminders[] }
@@ -104,7 +104,7 @@ Only from the app: the device has no button. The app calls the SQL function `com
 - one-off reminder → `completed_at = now()`;
 - recurring reminder → `due_at` and `remind_at` move to the next occurrence (next day / week / month / year, or the next chosen day of the week), `completed_at` stays `null`.
 
-The device sees it at its next sync (at most 30 s later): the reminder is gone from the list (or, if recurring, its `remind_at` moved forward), so the LED turns off.
+The device sees it at its next sync (at most 5 s later): the reminder is gone from the list (or, if recurring, its `remind_at` moved forward), so the LED turns off.
 
 ## Database
 
@@ -324,7 +324,7 @@ stateDiagram-v2
 ```
 
 - **Alerting**: the LEDs (GPIO 2 and 4, `PIN_LEDS`) blink for `ALERT_DURATION_MS` (30 s). The passive buzzer (GPIO 5, `PIN_BUZZER`) beeps with them during the first `vibration_duration` seconds, if `BUZZER_ENABLED` and the "vibration" setting is on in the app. The ESP32 makes its sound with a square wave at `BUZZER_FREQUENCY_HZ`; the intensity setting is the volume (duty 0 to 50 %).
-- **Pending**: the LED stays on as long as a due reminder is not done, so a missed alert stays visible, even with the sound off. It turns off at the first sync after the task is done in the app (at most 30 s later).
+- **Pending**: the LED stays on as long as a due reminder is not done, so a missed alert stays visible, even with the sound off. It turns off at the first sync after the task is done in the app (at most 5 s later).
 - One alert blinks at a time: a reminder that becomes due during another one's blinking waits for it to end.
 - The settings edited in the app (`vibration_enabled`, `vibration_intensity`, `vibration_duration`, `led_enabled`, `led_brightness`) come with every sync and apply right away. `led_color` is ignored for now: the LED has a single color.
 - Reminders already past at boot are alerted one after the other (the "alerted" flag is only kept in RAM).
@@ -334,9 +334,9 @@ stateDiagram-v2
 
 The prototypes, with their documentation, are in `firmware/include/*.h`.
 
-In `loop()`: never a long `delay()`. Compare `millis()` to know when to resync (30 s) and to animate the LEDs, otherwise the blinking freezes during waits.
+In `loop()`: never a long `delay()`. Compare `millis()` to know when to resync. The LEDs are animated by a task of their own (`alerts.cpp`), so the blinking goes on while `loop()` waits for the server.
 
-Power: the device runs on a battery, and Wi-Fi is what drains it. Measure the battery life with a 30 s sync first; if it is too short, increase `SYNC_INTERVAL_MS` or put the ESP32 in light / deep sleep between syncs (later).
+Power: the device runs on a battery, and Wi-Fi is what drains it. The firmware currently favours speed; if the battery life is too short, increase `SYNC_INTERVAL_MS`, turn the modem sleep back on or put the ESP32 in light / deep sleep between syncs (later).
 
 ## Work order
 

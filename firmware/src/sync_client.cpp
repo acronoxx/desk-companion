@@ -59,19 +59,16 @@ const char *getPairingCode() {
     return pairingCode;
 }
 
-// Sends a request to an Edge Function with the device headers.
-// Returns the HTTP status (negative = connection error, see HTTPClient.h).
-// If body is not null and the status is 200, fills it with the response.
-static int deviceRequest(const char *path, bool post, String *body) {
-    if (WiFi.status() != WL_CONNECTED) {
-        return HTTPC_ERROR_NOT_CONNECTED;
-    }
+// Kept between requests, so the connection stays open: opening a new HTTPS one costs
+// far more time than the request itself.
+// client is declared before http: it must live as long as http uses it.
+static WiFiClientSecure client;
+static HTTPClient http;
 
-    // Declared before http: it must live as long as http uses it.
-    WiFiClientSecure client;
+// One request on the shared connection (see deviceRequest).
+static int sendOnce(const char *path, bool post, String *body) {
     client.setCACert(ROOT_CA); // checks the server's certificate (see root_ca.h)
-
-    HTTPClient http;
+    http.setReuse(true);
     http.setTimeout(HTTP_TIMEOUT_MS);
     String url = String(SUPABASE_URL) + path;
     if (!http.begin(client, url)) {
@@ -97,7 +94,28 @@ static int deviceRequest(const char *path, bool post, String *body) {
         Serial.printf("%s failed: HTTP %d %s\n", path, code, http.getString().c_str());
     }
 
-    http.end();
+    http.end(); // the connection itself stays open (setReuse)
+    if (code < 0) {
+        client.stop(); // broken connection: the next request opens a new one
+    }
+    return code;
+}
+
+// Sends a request to an Edge Function with the device headers.
+// Returns the HTTP status (negative = connection error, see HTTPClient.h).
+// If body is not null and the status is 200, fills it with the response.
+static int deviceRequest(const char *path, bool post, String *body) {
+    if (WiFi.status() != WL_CONNECTED) {
+        return HTTPC_ERROR_NOT_CONNECTED;
+    }
+
+    bool reused = client.connected();
+    int code = sendOnce(path, post, body);
+    // The server closes idle connections: try once more on a new one.
+    // Safe to repeat: register and sync give the same result twice.
+    if (code < 0 && reused) {
+        code = sendOnce(path, post, body);
+    }
     return code;
 }
 

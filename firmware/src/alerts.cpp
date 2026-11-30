@@ -8,6 +8,17 @@ static AlertState     state        = AlertState::Off;
 static uint32_t       alertStartMs = 0;
 static DeviceSettings settings;    // database defaults until the first sync
 
+// The blinking runs in its own task, so it goes on while loop() waits for the server.
+// The state above is shared by both: every access takes this mutex first.
+// Recursive: updateAlert() calls showPending(), which takes it again.
+static SemaphoreHandle_t mutex = nullptr;
+static const uint32_t ALERT_TASK_PERIOD_MS = 10;
+
+struct Lock {
+    Lock()  { xSemaphoreTakeRecursive(mutex, portMAX_DELAY); }
+    ~Lock() { xSemaphoreGiveRecursive(mutex); }
+};
+
 // Highest PWM duty for PWM_RESOLUTION bits (255 for 8 bits): fully on.
 static const uint32_t DUTY_MAX = (1UL << PWM_RESOLUTION) - 1;
 
@@ -33,7 +44,17 @@ static void setBuzzer(bool on) {
     ledcWrite(PIN_BUZZER, beeping ? percentToDuty(settings.vibrationIntensity) / 2 : 0);
 }
 
+static void updateAlert(); // defined below
+
+static void alertTask(void *) {
+    for (;;) {
+        updateAlert();
+        vTaskDelay(pdMS_TO_TICKS(ALERT_TASK_PERIOD_MS));
+    }
+}
+
 void alertsBegin() {
+    mutex = xSemaphoreCreateRecursiveMutex();
     for (uint8_t pin : PIN_LEDS) {
         if (!ledcAttach(pin, PWM_FREQUENCY_HZ, PWM_RESOLUTION)) {
             Serial.printf("alerts: failed to attach the LED on GPIO %u to PWM\n", pin);
@@ -45,9 +66,14 @@ void alertsBegin() {
         Serial.println("alerts: failed to attach the buzzer to PWM");
     }
     stopAlert();
+    // Priority 2, above loop() (1): the network work can't delay the blinking.
+    if (xTaskCreate(alertTask, "alerts", 3072, nullptr, 2, nullptr) != pdPASS) {
+        Serial.println("alerts: failed to start the blinking task");
+    }
 }
 
 void applyAlertSettings(const DeviceSettings &newSettings) {
+    Lock lock;
     settings = newSettings;
     // Blinking: the next updateAlert() uses them. Steady or off: apply them now.
     if (state == AlertState::Pending) {
@@ -59,14 +85,17 @@ void applyAlertSettings(const DeviceSettings &newSettings) {
 }
 
 void startAlert() {
-    state        = AlertState::Blinking;
+    Lock lock;
+    state       = AlertState::Blinking;
     alertStartMs = millis();
     // First half-period is "on", no wait for updateAlert().
     setLed(true);
     setBuzzer(settings.vibrationDuration > 0);
 }
 
-void updateAlert() {
+// Called by the alert task: blinks the LED and moves to the pending phase when its time is up.
+static void updateAlert() {
+    Lock lock;
     if (state != AlertState::Blinking) {
         return;
     }
@@ -86,17 +115,20 @@ void updateAlert() {
 }
 
 void showPending() {
+    Lock lock;
     state = AlertState::Pending;
     setLed(true);
     setBuzzer(false);
 }
 
 void stopAlert() {
+    Lock lock;
     state = AlertState::Off;
     setLed(false);
     setBuzzer(false);
 }
 
 bool isAlerting() {
+    Lock lock;
     return state == AlertState::Blinking;
 }

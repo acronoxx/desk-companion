@@ -127,7 +127,6 @@ void loop() {
     }
 
     // Alerts: one at a time. When it ends, the next due reminder (if any) starts.
-    updateAlert();
     if (!isAlerting()) {
         const Reminder *due = getDueReminder(time(nullptr));
         if (due != nullptr) {
