@@ -30,7 +30,7 @@ constexpr uint8_t  PIN_LEDS[]        = {2, 4};
 // wave at BUZZER_FREQUENCY_HZ. Driven by the "vibration" settings of the app
 // (on/off, intensity = volume, duration = how long it beeps).
 constexpr uint8_t  PIN_BUZZER          = 5;
-constexpr bool     BUZZER_ENABLED      = true;  // false if no buzzer is wired (pin left alone)
+constexpr bool     BUZZER_ENABLED      = false; // false if no buzzer is wired (pin left alone)
 // The note it plays. Most small passive buzzers are loudest around 2-4 kHz.
 constexpr uint32_t BUZZER_FREQUENCY_HZ = 2700;
 constexpr uint32_t ALERT_DURATION_MS   = 30000; // blinking phase of an alert, then the LED stays on
